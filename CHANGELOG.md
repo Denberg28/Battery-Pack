@@ -4,7 +4,12 @@ All notable changes to **Battery Pack Builder Guide** will be documented in this
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0-rc.1] — 2026-12-14 (Test Candidate / Prerelease)
+## [0.1.0-rc.2] — 2026-12-14 (Test Candidate / Prerelease)
+
+### Added
+- Automated gated GitHub Actions release publication (`publish-release` job in `.github/workflows/ci.yml`) that publishes verified Windows `amd64`/`arm64` ZIPs, Linux binary, and `SHA256SUMS.txt` only after both `verify-linux` and `verify-windows` pass.
+
+## [0.1.0-rc.1] — 2026-12-14 (Initial Tagged Baseline)
 
 ### Added
 - **Offline Windows Portable Application (`BatteryPackGuide.exe`)**: Zero-dependency Go 1.24 + embedded Vanilla HTML/CSS/ES6 JS desktop app serving strictly on `127.0.0.1` with automatic Edge `--app` window launch, default-browser fallback, and SSE auto-exit lifecycle management.

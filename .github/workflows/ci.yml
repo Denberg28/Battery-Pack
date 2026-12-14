@@ -126,3 +126,43 @@ jobs:
           } finally {
             if ($proc -and -not $proc.HasExited) { $proc.Kill() }
           }
+
+  publish-release:
+    name: Publish GitHub Release (on tag)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [verify-linux, verify-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download verified build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: battery-pack-guide-artifacts
+          path: dist/
+
+      - name: Verify SHA256 checksums before publishing
+        run: (cd dist && sha256sum -c SHA256SUMS.txt)
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          PRERELEASE_FLAG=""
+          TITLE_SUFFIX="Release"
+          if [[ "${TAG}" == *-* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+            TITLE_SUFFIX="Windows Offline Test Candidate"
+          fi
+          gh release create "${TAG}" \
+            "dist/BatteryPackGuide-${TAG}-windows-amd64.zip" \
+            "dist/BatteryPackGuide-${TAG}-windows-arm64.zip" \
+            "dist/BatteryPackGuide-${TAG}-linux-amd64" \
+            "dist/SHA256SUMS.txt" \
+            ${PRERELEASE_FLAG} \
+            --title "${TAG} — Battery Pack Builder Guide (${TITLE_SUFFIX})" \
+            --notes "Automated verified build from commit ${GITHUB_SHA}. Both Ubuntu race/packaging checks and native Windows build + live startup/persistence/shutdown smoke tests passed in GitHub Actions. See README.md and docs/TESTING.md for SHA256 verification, installation, upgrade/rollback, and the manual Windows desktop GUI checklist."
