@@ -20,7 +20,7 @@ node --test web/tests/*.test.mjs
 
 # Gate F — Deterministic package + SHA256 verification
 ./scripts/package.sh v0.1.0-rc.1
-sha256sum -c dist/SHA256SUMS.txt
+(cd dist && sha256sum -c SHA256SUMS.txt)
 ```
 
 ## 2. QA Gate Definitions

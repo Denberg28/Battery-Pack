@@ -64,7 +64,7 @@ go run ./cmd/battery-pack-guide --port 8080 --no-browser --no-auto-exit
 # Package Windows amd64/arm64 portable ZIPs + Linux binary + SHA256SUMS.txt
 chmod +x scripts/package.sh
 ./scripts/package.sh v0.1.0-rc.1
-sha256sum -c dist/SHA256SUMS.txt
+(cd dist && sha256sum -c SHA256SUMS.txt)
 ```
 
 ---
