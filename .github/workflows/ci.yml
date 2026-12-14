@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-linux:
+    name: Verify & Package (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Offline integrity check (no remote web assets)
+        run: |
+          if grep -rnE '(src|href)=["\x27]https?://' web/index.html web/styles.css web/app.js web/diagram.js; then
+            echo "ERROR: External HTTP/HTTPS asset reference detected in offline web UI"
+            exit 1
+          fi
+
+      - name: Go vet & race tests
+        run: |
+          go vet ./...
+          go test -race -v ./...
+
+      - name: Frontend unit tests
+        run: node --test web/tests/*.test.mjs
+
+      - name: Package portable artifacts
+        run: |
+          chmod +x scripts/package.sh
+          ./scripts/package.sh "${GITHUB_REF_NAME:-dev}"
+          sha256sum -c dist/SHA256SUMS.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: battery-pack-guide-artifacts
+          path: dist/
+
+  verify-windows:
+    name: Native Build & Smoke Test (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Go vet & unit tests
+        run: |
+          go vet ./...
+          go test -v ./...
+
+      - name: Frontend unit tests
+        run: node --test web/tests/*.test.mjs
+
+      - name: Build native Windows executable (windowsgui)
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          go build -trimpath -ldflags="-s -w -H=windowsgui -X main.Version=ci-win" -o dist/BatteryPackGuide.exe ./cmd/battery-pack-guide
+
+      - name: Native Windows startup, persistence, and clean shutdown smoke test
+        shell: pwsh
+        run: |
+          $dataDir = Join-Path $env:TEMP "bpg-smoke-test"
+          if (Test-Path $dataDir) { Remove-Item -Recurse -Force $dataDir }
+          $port = 18765
+          $proc = Start-Process -FilePath ".\dist\BatteryPackGuide.exe" -ArgumentList "--no-browser", "--no-auto-exit", "--port", "$port", "--data-dir", "$dataDir" -PassThru
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Milliseconds 250
+              try {
+                $health = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/health" -Method Get -TimeoutSec 2
+                if ($health.status -eq "ok") {
+                  $ready = $true
+                  break
+                }
+              } catch {}
+            }
+            if (-not $ready) { throw "Server failed to become healthy on Windows" }
+
+            $catalog = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/catalog" -Method Get
+            if ($catalog.phases.Count -lt 9) { throw "Expected 9 assembly phases" }
+
+            $body = @{ name = "CI Windows Smoke Pack"; spec = @{ chemistry = "li-ion"; cellFormat = "18650"; series = 4; parallel = 2; cellCapacityMah = 3000; cellMaxDischargeA = 10; targetLoadA = 12; peakLoadA = 18 } } | ConvertTo-Json -Depth 5
+            $created = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/projects" -Method Post -ContentType "application/json" -Body $body
+            if (-not $created.project.id) { throw "Project creation failed" }
+
+            $storeFile = Join-Path $dataDir "sessions.json"
+            if (-not (Test-Path $storeFile)) { throw "Expected local sessions.json at $storeFile" }
+
+            Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/shutdown" -Method Post | Out-Null
+            $proc.WaitForExit(5000) | Out-Null
+            if (-not $proc.HasExited) { throw "Process did not exit cleanly after /api/shutdown" }
+            if ($proc.ExitCode -ne 0) { throw "Unexpected exit code: $($proc.ExitCode)" }
+            Write-Host "Windows native smoke test PASSED (version=$($health.version), store=$storeFile)"
+          } finally {
+            if ($proc -and -not $proc.HasExited) { $proc.Kill() }
+          }

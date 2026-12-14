@@ -1,0 +1,19 @@
+# Build & release artifacts
+/dist/
+/build/
+*.exe
+BatteryPackGuide
+BatteryPackGuide-*
+
+# Local runtime data
+/data/
+sessions.json
+sessions.json.bak
+sessions.json.corrupt-*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
